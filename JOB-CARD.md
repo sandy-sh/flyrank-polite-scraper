@@ -1,8 +1,8 @@
 # Job card
 What it does (one sentence):  Enriches scraped book records by assigning a category, generating a one-sentence summary, and identifying potential data quality issues.
 Input                      :    {
-                                    "title": "string, required",
-                                    "description": "string, optional"
+                                    "title": "string, required, maximum of 300 characters",
+                                    "description": "string, optional, maximum of 3000 characters"
                                 }
 Output                     :    {
                                     "category": "one of [fiction|non_fiction|poetry|other]",

@@ -1,8 +1,19 @@
 # FlyRank Polite Scraper
 
-A deterministic, ethical, and polite web scraping pipeline built for the [Books to Scrape](https://books.toscrape.com/) sandbox. 
+A deterministic, ethical, and polite web scraping pipeline built for the [Books to Scrape](https://books.toscrape.com/) sandbox, now extending into an Express + Zod book enrichment API.
 
-The pipeline traverses the first 3 catalogue pages, visits all 60 book detail pages, extracts product details into normalized and schema-validated JSON records, handles page failures gracefully without crashing, and produces an honest run report.
+The scraping pipeline traverses the first 3 catalogue pages, visits all 60 book detail pages, extracts product details into normalized and schema-validated JSON records, handles page failures gracefully without crashing, and produces an honest run report.
+
+---
+
+## Current Project Progress
+
+- **Scraper Pipeline (`src/index.js`) — Complete:** Discovers 60 books across 3 catalogue pages, caches HTML locally, validates records with Zod, survives page failures, and writes `output/books.json`, `output/errors.json`, and `output/run-report.json`.
+- **LLM Connectivity Smoke Test (`src/llm/hello.js`) — Complete:** Verifies OpenAI-compatible (OpenRouter) configuration via `.env`.
+- **Enrichment API (`src/server.js`, `src/routes/enrich.js`, `src/llm/schemas.js`) — In Progress (Stub Mode):**
+  - Input and output Zod schemas (`enrichInputSchema`, `enrichOutputSchema`) and the prompt contract ([JOB-CARD.md](JOB-CARD.md)) are implemented.
+  - `POST /enrich` validates incoming payloads and returns `400` with field-level error details on bad input.
+  - When `LLM_STUB=1`, `POST /enrich` returns a schema-validated stub response (`200 OK`). Live LLM enrichment wiring is next (non-stub requests currently return `503`).
 
 ---
 
@@ -24,22 +35,34 @@ The pipeline traverses the first 3 catalogue pages, visits all 60 book detail pa
 - **Dependencies:**
   - `cheerio`: Server-side HTML selector and DOM parsing.
   - `zod`: Schema declaration and strict runtime validation.
+  - `express`: HTTP server and routing for the `/enrich` endpoint.
+  - `openai`: OpenAI-compatible SDK for LLM enrichment.
+  - `dotenv`: Loads environment variables from `.env`.
 
 ### Setup
 
-Clone the repository and install dependencies:
+Clone the repository, install dependencies, and create `.env`:
 
 ```bash
 git clone https://github.com/sandy-sh/flyrank-polite-scraper.git
 cd flyrank-polite-scraper
 npm install
+cp .env.example .env
 ```
+
+To test the `/enrich` API locally without an API key, set `LLM_STUB=1` in your `.env`:
+
+```env
+LLM_STUB=1
+```
+
+*(To also run `node src/llm/hello.js`, fill in `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` in `.env`.)*
 
 ---
 
 ## 3. How to Run
 
-To run the complete scraping pipeline:
+### A. Run the Scraper Pipeline
 
 ```bash
 cd src && node index.js
@@ -55,9 +78,73 @@ The scraper will:
    - `output/errors.json`: Schema validation errors (if any).
    - `output/run-report.json`: Execution audit metrics.
 
+### B. Start & Test the Enrichment API (`POST /enrich`)
+
+Start the Express server from the **project root** (so `dotenv` finds `.env`):
+
+```bash
+node src/server.js
+```
+
+The server listens on `http://localhost:3000`. With `LLM_STUB=1` in `.env`, test the endpoint in seconds with `curl` *(on Windows PowerShell, use `curl.exe` instead of `curl`)*:
+
+1. **Valid request (returns `200 OK`):**
+
+```bash
+curl -i -X POST http://localhost:3000/enrich \
+  -H "Content-Type: application/json" \
+  -d '{"title":"A Light in the Attic","description":"A classic collection of poetry and drawings."}'
+```
+
+Expected response (`200 OK`):
+
+```json
+{
+  "category": "other",
+  "summary": "Stub enrichment result.",
+  "quality_flags": []
+}
+```
+
+2. **Broken request (returns `400 Bad Request`, naming the invalid `title` field):**
+
+```bash
+curl -i -X POST http://localhost:3000/enrich \
+  -H "Content-Type: application/json" \
+  -d '{"title":"","description":"Missing a valid title."}'
+```
+
+Expected response (`400 Bad Request` — `details` names `"title"` in `path`):
+
+```json
+{
+  "error": "Invalid input data",
+  "details": [
+    {
+      "origin": "string",
+      "code": "too_small",
+      "minimum": 1,
+      "inclusive": true,
+      "path": ["title"],
+      "message": "Too small: expected string to have >=1 characters"
+    }
+  ]
+}
+```
+
+### C. Test LLM Connectivity (Optional)
+
+With `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` set in `.env`, run from the project root:
+
+```bash
+node src/llm/hello.js
+```
+
 ---
 
-## 4. Record Schema
+## 4. Schemas
+
+### Scraped Book Record Schema (`src/index.js`)
 
 Every scraped book is validated against a strict Zod schema before storage. Any record that violates the schema is rejected into `output/errors.json` and never touches `output/books.json`.
 
@@ -74,6 +161,16 @@ Every scraped book is validated against a strict Zod schema before storage. Any 
   fetched_at: string;         // Provenance: ISO 8601 timestamp of fetch
 }
 ```
+
+### Enrichment API Schemas (`src/llm/schemas.js`)
+
+- **Input (`POST /enrich`):**
+  - `title`: `string` (required, 1–300 characters)
+  - `description`: `string` (optional, max 3000 characters)
+- **Output (`200 OK`):**
+  - `category`: `"fiction" | "non_fiction" | "poetry" | "other"`
+  - `summary`: `string` (one short sentence)
+  - `quality_flags`: array of `"insufficient_information" | "ambiguous_category" | "uncertain_summary"`
 
 ---
 
@@ -127,6 +224,7 @@ Here is the actual `output/run-report.json` generated from a verified run. Notic
 
 - **Static HTML Dependency:** This scraper relies on predictable server-side rendered HTML and CSS selectors. If the website migrates to a client-rendered Single Page Application (SPA) where content is rendered via client-side JavaScript, or if classes are dynamically obfuscated, Cheerio will not be able to extract the data.
 - **Cache Invalidation:** The local file cache has no expiration time-to-live (TTL). If the live site updates prices or stock, the cache must be manually purged to capture the changes.
+- **Enrichment Stub Mode:** `POST /enrich` currently operates in stub mode (`LLM_STUB=1`) and returns `503` when stub mode is off until the live LLM call is wired into `src/routes/enrich.js`.
 
 ---
 
