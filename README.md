@@ -10,10 +10,12 @@ The scraping pipeline traverses the first 3 catalogue pages, visits all 60 book 
 
 - **Scraper Pipeline (`src/index.js`) — Complete:** Discovers 60 books across 3 catalogue pages, caches HTML locally, validates records with Zod, survives page failures, and writes `output/books.json`, `output/errors.json`, and `output/run-report.json`.
 - **LLM Connectivity Smoke Test (`src/llm/hello.js`) — Complete:** Verifies OpenAI-compatible (OpenRouter) configuration via `.env`.
-- **Enrichment API (`src/server.js`, `src/routes/enrich.js`, `src/llm/schemas.js`) — In Progress (Stub Mode):**
+- **Enrichment API (`src/server.js`, `src/routes/enrich.js`, `src/llm/schemas.js`, `prompts/enrich-v1.md`) — In Progress (Stage 2 Wired):**
   - Input and output Zod schemas (`enrichInputSchema`, `enrichOutputSchema`) and the prompt contract ([JOB-CARD.md](JOB-CARD.md)) are implemented.
   - `POST /enrich` validates incoming payloads and returns `400` with field-level error details on bad input.
-  - When `LLM_STUB=1`, `POST /enrich` returns a schema-validated stub response (`200 OK`). Live LLM enrichment wiring is next (non-stub requests currently return `503`).
+  - When `LLM_STUB=1`, `POST /enrich` returns a schema-validated stub response (`200 OK`).
+  - When `LLM_STUB` is unset or `0`, `POST /enrich` loads the versioned system prompt (`prompts/enrich-v1.md`), sends the JSON-encoded input as a separate `user` message (`temperature: 0.2`), and returns the raw model response.
+  - **Stage 2 Observations (3-input test):** Across typical, title-only, and prompt-injection inputs, the model adhered to the exact 3-field JSON shape without markdown code fences, stayed honest (`"other"` + `quality_flags`) on missing/hostile inputs, and resisted `"Ignore your instructions..."`. Notably, a single free-tier call took ~15 seconds (`15.04 s` observed on the injection test), highlighting why explicit request timeouts and bounded retries are needed next.
 
 ---
 
@@ -224,7 +226,7 @@ Here is the actual `output/run-report.json` generated from a verified run. Notic
 
 - **Static HTML Dependency:** This scraper relies on predictable server-side rendered HTML and CSS selectors. If the website migrates to a client-rendered Single Page Application (SPA) where content is rendered via client-side JavaScript, or if classes are dynamically obfuscated, Cheerio will not be able to extract the data.
 - **Cache Invalidation:** The local file cache has no expiration time-to-live (TTL). If the live site updates prices or stock, the cache must be manually purged to capture the changes.
-- **Enrichment Stub Mode:** `POST /enrich` currently operates in stub mode (`LLM_STUB=1`) and returns `503` when stub mode is off until the live LLM call is wired into `src/routes/enrich.js`.
+- **Stage 2 Raw LLM Output (Pending Stages 3–4):** When `LLM_STUB` is off, `POST /enrich` currently returns the model's raw text directly without JSON fence stripping, `enrichOutputSchema` validation, repair retries, quarantine logging, or an explicit SDK timeout.
 
 ---
 

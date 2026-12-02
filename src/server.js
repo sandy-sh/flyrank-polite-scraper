@@ -1,6 +1,6 @@
+import 'dotenv/config';
 import express from 'express';
 import enrichRouter  from './routes/enrich.js';
-import 'dotenv/config';
 
 const app = express();
 
