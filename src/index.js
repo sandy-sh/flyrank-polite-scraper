@@ -157,7 +157,7 @@ bookUrls.push({
     source_page: 'https://books.toscrape.com/'
 })
 
-// Phase 3: Detail Pagees Scraping
+// Phase 3: Detail Pages Scraping
 
 const uniqueUrls = new Set();
 
